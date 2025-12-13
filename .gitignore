@@ -27,6 +27,15 @@ wheels/
 meetings.db
 chroma_db/
 
+# Uploads and audio files
+uploads/
+*.mp3
+*.wav
+*.m4a
+*.ogg
+*.flac
+*.webm
+
 # IDE
 .vscode/
 .idea/

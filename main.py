@@ -1,6 +1,6 @@
 """Main FastAPI application for LocalMins."""
 
-from fastapi import FastAPI, Request, Depends, HTTPException, Form
+from fastapi import FastAPI, Request, Depends, HTTPException, Form, UploadFile, File
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -13,6 +13,7 @@ from database import get_db, init_db
 from models import Meeting
 from ai_engine import LocalLLM
 from rag_service import RAGService
+from services.audio import Transcriber
 
 # Initialize FastAPI app
 app = FastAPI(title="LocalMins - Private Meeting Intelligence")
@@ -23,6 +24,7 @@ templates = Jinja2Templates(directory="templates")
 # Initialize AI services
 llm = LocalLLM()
 rag = RAGService()
+transcriber = Transcriber(model_size="small.en", device="cuda")
 
 # Pydantic models for API
 class MeetingCreate(BaseModel):
@@ -185,6 +187,67 @@ async def list_meetings(db: Session = Depends(get_db)):
         }
         for m in meetings
     ]
+
+
+@app.post("/upload-audio")
+async def upload_audio(file: UploadFile = File(...)):
+    """
+    Upload and transcribe audio file.
+    
+    Accepts: .mp3, .wav, .m4a, .ogg, .flac
+    Returns: Transcript text
+    
+    CRITICAL: Whisper model loads, transcribes, then immediately unloads
+    to free VRAM for the LLM summarization step.
+    """
+    import os
+    import uuid
+    
+    # Validate file type
+    allowed_extensions = {".mp3", ".wav", ".m4a", ".ogg", ".flac", ".webm"}
+    file_ext = os.path.splitext(file.filename)[1].lower()
+    
+    if file_ext not in allowed_extensions:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported file type: {file_ext}. Allowed: {', '.join(allowed_extensions)}"
+        )
+    
+    # Generate unique filename
+    unique_filename = f"{uuid.uuid4()}{file_ext}"
+    file_path = os.path.join("uploads", unique_filename)
+    
+    try:
+        # Save uploaded file
+        with open(file_path, "wb") as f:
+            content = await file.read()
+            f.write(content)
+        
+        print(f"Audio Upload: Saved {file.filename} ({len(content)} bytes)")
+        
+        # Transcribe audio
+        # CRITICAL: Model loads here, transcribes, then unloads in transcriber.transcribe()
+        result = transcriber.transcribe(file_path)
+        
+        print(f"Audio Upload: Transcribed {result['duration']:.1f}s of audio")
+        
+        return {
+            "success": True,
+            "transcript": result["text"],
+            "language": result["language"],
+            "duration": result["duration"],
+            "filename": file.filename
+        }
+        
+    except Exception as e:
+        print(f"Audio Upload: Error - {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Transcription failed: {str(e)}")
+        
+    finally:
+        # Clean up temporary file
+        if os.path.exists(file_path):
+            os.remove(file_path)
+            print(f"Audio Upload: Cleaned up {unique_filename}")
 
 
 if __name__ == "__main__":
