@@ -20,6 +20,23 @@ class LocalLLM:
         self.host = host
         # Configure Ollama client
         self.client = ollama.Client(host=host)
+        
+        # Preload model to keep it in VRAM
+        self._preload_model()
+    
+    def _preload_model(self):
+        """Preload the model into VRAM to avoid first-request delays."""
+        try:
+            # Simple generation to load model into memory
+            self.client.generate(
+                model=self.model,
+                prompt="Hi",
+                keep_alive=-1,  # Keep model in memory indefinitely
+                options={"num_predict": 1}
+            )
+            print(f"AI Engine: Preloaded {self.model} model into VRAM")
+        except Exception as e:
+            print(f"AI Engine: Model preload failed (will load on first use): {e}")
     
     def summarize_text(self, text: str, stream: bool = False) -> str:
         """
@@ -48,6 +65,7 @@ Include:
             response = self.client.generate(
                 model=self.model,
                 prompt=prompt,
+                keep_alive=-1,  # Keep model loaded in VRAM (critical for speed)
                 options={
                     "temperature": 0.3,  # Lower temperature for faster, more focused responses
                     "num_predict": 500,   # Limit token generation for speed

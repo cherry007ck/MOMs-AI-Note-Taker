@@ -211,6 +211,7 @@ Provide a clear, concise answer. If the context doesn't help, say so."""
             response = self.ollama_client.generate(
                 model=self.llm_model,
                 prompt=prompt,
+                keep_alive=-1,  # Keep model in VRAM for instant responses
                 options={
                     "temperature": 0.3,  # Lower temperature for faster, focused responses
                     "num_predict": 300,   # Limit tokens for speed
