@@ -32,10 +32,25 @@ class RAGService:
             llm_model: Ollama model for generating responses
             ollama_host: Ollama server URL
         """
+        # Detect GPU availability for embeddings
+        import torch
+        self.device = "cuda" if torch.cuda.is_available() else "cpu"
+        print(f"RAG Service: Using device '{self.device}' for embeddings")
+        
         # Use cached embedding model for faster performance
         if RAGService._embedding_model_cache is None and not RAGService._cache_lock:
             RAGService._cache_lock = True
-            RAGService._embedding_model_cache = SentenceTransformer(embedding_model)
+            try:
+                # Load model with GPU support if available
+                RAGService._embedding_model_cache = SentenceTransformer(
+                    embedding_model,
+                    device=self.device
+                )
+                print(f"RAG Service: Loaded embedding model on {self.device}")
+            except Exception as e:
+                # Fallback to CPU if GPU fails
+                print(f"GPU initialization failed, falling back to CPU: {e}")
+                RAGService._embedding_model_cache = SentenceTransformer(embedding_model)
             RAGService._cache_lock = False
         
         self.embedding_model = RAGService._embedding_model_cache
