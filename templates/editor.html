@@ -1,0 +1,177 @@
+{% extends "base.html" %}
+
+{% block title %}
+{% if meeting %}Edit Meeting{% else %}New Meeting{% endif %} - LocalMins
+{% endblock %}
+
+{% block content %}
+<div class="max-w-5xl mx-auto">
+    <div class="mb-6">
+        <a href="/" class="text-accent-primary hover:text-accent-hover transition-colors">
+            ← Back to Dashboard
+        </a>
+    </div>
+
+    <form method="POST" action="{% if meeting %}/api/meetings/{{ meeting.id }}/update{% else %}/api/meetings{% endif %}"
+        class="space-y-6">
+        <!-- Meeting Title -->
+        <div class="card">
+            <label for="title" class="block text-sm font-medium mb-2">Meeting Title</label>
+            <input type="text" id="title" name="title" required value="{% if meeting %}{{ meeting.title }}{% endif %}"
+                placeholder="e.g., Weekly Team Standup - Dec 13, 2025"
+                class="w-full bg-dark-bg border border-dark-border rounded-lg px-4 py-3 focus:outline-none focus:border-accent-primary transition-colors" />
+        </div>
+
+        <!-- Raw Transcript -->
+        <div class="card">
+            <label for="raw_transcript" class="block text-sm font-medium mb-2">
+                Meeting Notes / Raw Transcript
+            </label>
+            <textarea id="raw_transcript" name="raw_transcript" rows="12"
+                placeholder="Paste your meeting notes or transcript here..."
+                class="w-full bg-dark-bg border border-dark-border rounded-lg px-4 py-3 focus:outline-none focus:border-accent-primary transition-colors font-mono text-sm">{% if meeting %}{{ meeting.raw_transcript }}{% endif %}</textarea>
+        </div>
+
+        <!-- Action Buttons -->
+        <div class="flex space-x-4">
+            <button type="submit" class="btn-primary">
+                💾 Save Meeting
+            </button>
+
+            {% if meeting %}
+            <button type="button" onclick="generateSummary()" class="btn-secondary" id="generateBtn">
+                ✨ Generate Minutes
+            </button>
+            {% endif %}
+        </div>
+    </form>
+
+    <!-- AI-Generated Summary Section -->
+    {% if meeting %}
+    <div id="summarySection" class="mt-8 space-y-6">
+        <!-- Summary Display -->
+        <div class="card">
+            <div class="flex items-center justify-between mb-4">
+                <h2 class="text-xl font-semibold flex items-center">
+                    <span class="mr-2">📋</span> AI-Generated Summary
+                </h2>
+                {% if meeting.summary %}
+                <span class="text-xs text-green-400 bg-green-500/20 px-3 py-1 rounded-full">
+                    ✓ Generated
+                </span>
+                {% endif %}
+            </div>
+
+            <div id="summaryContent" class="prose prose-invert max-w-none">
+                {% if meeting.summary %}
+                <div class="bg-dark-bg rounded-lg p-4 border border-dark-border">
+                    {{ meeting.summary|safe }}
+                </div>
+                {% else %}
+                <p class="text-dark-muted">No summary yet. Click "Generate Minutes" to create one.</p>
+                {% endif %}
+            </div>
+        </div>
+
+        <!-- Action Items Display -->
+        {% if meeting.action_items %}
+        <div class="card">
+            <h2 class="text-xl font-semibold mb-4 flex items-center">
+                <span class="mr-2">✅</span> Action Items
+            </h2>
+            <div class="bg-dark-bg rounded-lg p-4 border border-dark-border">
+                {{ meeting.action_items|safe }}
+            </div>
+        </div>
+        {% endif %}
+    </div>
+    {% endif %}
+</div>
+
+<!-- Loading Modal -->
+<div id="loadingModal" class="hidden fixed inset-0 bg-black/80 flex items-center justify-center z-50">
+    <div class="glass-effect rounded-xl p-8 text-center max-w-md">
+        <div class="animate-spin text-6xl mb-4">🤖</div>
+        <h3 class="text-xl font-semibold mb-2">Generating Meeting Minutes...</h3>
+        <p class="text-dark-muted">Your local AI is processing the transcript</p>
+        <div class="mt-4 flex items-center justify-center space-x-2">
+            <div class="w-2 h-2 bg-accent-primary rounded-full animate-pulse"></div>
+            <div class="w-2 h-2 bg-accent-primary rounded-full animate-pulse" style="animation-delay: 0.2s"></div>
+            <div class="w-2 h-2 bg-accent-primary rounded-full animate-pulse" style="animation-delay: 0.4s"></div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    async function generateSummary() {
+        const meetingId = {{ meeting.id if meeting else 'null' }};
+        if (!meetingId) return;
+
+        const loadingModal = document.getElementById('loadingModal');
+        const generateBtn = document.getElementById('generateBtn');
+
+        // Show loading
+        loadingModal.classList.remove('hidden');
+        generateBtn.disabled = true;
+
+        try {
+            const response = await fetch(`/api/meetings/${meetingId}/summarize`, {
+                method: 'POST'
+            });
+
+            const data = await response.json();
+
+            if (data.success) {
+                // Update summary display
+                const summaryContent = document.getElementById('summaryContent');
+                summaryContent.innerHTML = `
+                        <div class="bg-dark-bg rounded-lg p-4 border border-dark-border">
+                            ${formatMarkdown(data.summary)}
+                        </div>
+                    `;
+
+                // Show success message
+                showNotification('✅ Summary generated successfully!', 'success');
+
+                // Reload page to show action items
+                setTimeout(() => {
+                    window.location.reload();
+                }, 1500);
+            } else {
+                showNotification('❌ Failed to generate summary', 'error');
+            }
+        } catch (error) {
+            showNotification('❌ Error: ' + error.message, 'error');
+        } finally {
+            loadingModal.classList.add('hidden');
+            generateBtn.disabled = false;
+        }
+            }
+
+    function formatMarkdown(text) {
+        // Convert markdown to HTML (basic)
+        return text
+            .replace(/\n\n/g, '</p><p class="mb-4">')
+            .replace(/\n/g, '<br>')
+            .replace(/### (.*?)(<br>|$)/g, '<h3 class="text-lg font-semibold mt-4 mb-2">$1</h3>')
+            .replace(/## (.*?)(<br>|$)/g, '<h2 class="text-xl font-semibold mt-6 mb-3">$1</h2>')
+            .replace(/\*\*(.*?)\*\*/g, '<strong class="font-semibold">$1</strong>')
+            .replace(/\* (.*?)(<br>|$)/g, '<li class="ml-4">$1</li>')
+            .replace(/(\d+)\. (.*?)(<br>|$)/g, '<li class="ml-4">$2</li>');
+    }
+
+    function showNotification(message, type) {
+        const notification = document.createElement('div');
+        notification.className = `fixed top-4 right-4 px-6 py-4 rounded-lg shadow-lg z-50 ${type === 'success' ? 'bg-green-500 text-white' : 'bg-red-500 text-white'
+            }`;
+        notification.textContent = message;
+        document.body.appendChild(notification);
+
+        setTimeout(() => {
+            notification.remove();
+        }, 3000);
+    }
+</script>
+{% endblock %}
