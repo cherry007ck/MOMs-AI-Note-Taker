@@ -1,15 +1,20 @@
-"""RAG service for chat functionality using ChromaDB and local embeddings."""
+"""RAG service with performance optimizations for faster chat responses."""
 
 import chromadb
 from chromadb.config import Settings
 from sentence_transformers import SentenceTransformer
 import ollama
-from typing import List, Dict
+from typing import List, Dict, Optional
 import re
+from functools import lru_cache
 
 
 class RAGService:
-    """Service for ingesting and querying meeting data using RAG."""
+    """Service for ingesting and querying meeting data using RAG with optimizations."""
+    
+    # Class-level cache for embedding model (shared across instances)
+    _embedding_model_cache: Optional[SentenceTransformer] = None
+    _cache_lock = False
     
     def __init__(
         self, 
@@ -27,8 +32,13 @@ class RAGService:
             llm_model: Ollama model for generating responses
             ollama_host: Ollama server URL
         """
-        # Initialize embedding model
-        self.embedding_model = SentenceTransformer(embedding_model)
+        # Use cached embedding model for faster performance
+        if RAGService._embedding_model_cache is None and not RAGService._cache_lock:
+            RAGService._cache_lock = True
+            RAGService._embedding_model_cache = SentenceTransformer(embedding_model)
+            RAGService._cache_lock = False
+        
+        self.embedding_model = RAGService._embedding_model_cache
         
         # Initialize ChromaDB with persistent storage
         self.chroma_client = chromadb.PersistentClient(path=chroma_path)
@@ -43,13 +53,13 @@ class RAGService:
         self.llm_model = llm_model
         self.ollama_client = ollama.Client(host=ollama_host)
     
-    def _chunk_text(self, text: str, chunk_size: int = 500, overlap: int = 50) -> List[str]:
+    def _chunk_text(self, text: str, chunk_size: int = 400, overlap: int = 50) -> List[str]:
         """
-        Split text into overlapping chunks.
+        Split text into overlapping chunks (optimized chunk size).
         
         Args:
             text: The text to chunk
-            chunk_size: Maximum characters per chunk
+            chunk_size: Maximum characters per chunk (reduced for faster embedding)
             overlap: Characters to overlap between chunks
             
         Returns:
@@ -90,8 +100,12 @@ class RAGService:
         # Chunk the text
         chunks = self._chunk_text(text)
         
-        # Generate embeddings
-        embeddings = self.embedding_model.encode(chunks).tolist()
+        # Generate embeddings with batch processing for speed
+        embeddings = self.embedding_model.encode(
+            chunks,
+            batch_size=32,  # Process multiple chunks at once
+            show_progress_bar=False
+        ).tolist()
         
         # Prepare metadata
         metadatas = [
@@ -129,19 +143,22 @@ class RAGService:
         except Exception as e:
             print(f"Error deleting meeting chunks: {e}")
     
-    def query_chat(self, user_question: str, top_k: int = 5) -> str:
+    def query_chat(self, user_question: str, top_k: int = 3) -> str:
         """
-        Answer a question based on meeting context using RAG.
+        Answer a question based on meeting context using RAG (optimized).
         
         Args:
             user_question: The user's question
-            top_k: Number of relevant chunks to retrieve
+            top_k: Number of relevant chunks to retrieve (reduced from 5 to 3)
             
         Returns:
             AI-generated answer based on meeting context
         """
         # Generate embedding for the question
-        question_embedding = self.embedding_model.encode([user_question]).tolist()[0]
+        question_embedding = self.embedding_model.encode(
+            [user_question],
+            show_progress_bar=False
+        ).tolist()[0]
         
         # Search ChromaDB for relevant chunks
         results = self.collection.query(
@@ -157,29 +174,32 @@ class RAGService:
         chunks = results['documents'][0]
         metadatas = results['metadatas'][0]
         
-        # Format context with meeting titles
+        # Format context with meeting titles (more concise)
         context_parts = []
         for chunk, metadata in zip(chunks, metadatas):
             meeting_title = metadata.get('meeting_title', 'Untitled')
-            context_parts.append(f"[From: {meeting_title}]\n{chunk}")
+            context_parts.append(f"[{meeting_title}]: {chunk}")
         
-        context = "\n\n---\n\n".join(context_parts)
+        context = "\n\n".join(context_parts)
         
-        # Build prompt
-        prompt = f"""You are a helpful assistant answering questions based ONLY on the provided meeting context.
+        # Build optimized prompt (shorter for faster response)
+        prompt = f"""Answer based ONLY on this context:
 
-Context from meetings:
 {context}
 
-User Question: {user_question}
+Question: {user_question}
 
-Please provide a clear, concise answer based only on the information in the meeting context above. If the context doesn't contain relevant information to answer the question, say so."""
+Provide a clear, concise answer. If the context doesn't help, say so."""
 
         try:
-            # Generate response using Ollama
+            # Generate response using Ollama with optimizations
             response = self.ollama_client.generate(
                 model=self.llm_model,
-                prompt=prompt
+                prompt=prompt,
+                options={
+                    "temperature": 0.3,  # Lower temperature for faster, focused responses
+                    "num_predict": 300,   # Limit tokens for speed
+                }
             )
             
             return response['response'].strip()

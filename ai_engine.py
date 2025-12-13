@@ -1,11 +1,12 @@
-"""Local AI engine using Ollama for meeting summarization."""
+"""Local AI engine using Ollama for meeting summarization with optimizations."""
 
 import ollama
-from typing import Optional
+from typing import Optional, Iterator
+import asyncio
 
 
 class LocalLLM:
-    """Wrapper for local Ollama LLM operations."""
+    """Wrapper for local Ollama LLM operations with performance optimizations."""
     
     def __init__(self, model: str = "phi3.5", host: str = "http://localhost:11434"):
         """
@@ -20,35 +21,37 @@ class LocalLLM:
         # Configure Ollama client
         self.client = ollama.Client(host=host)
     
-    def summarize_text(self, text: str) -> str:
+    def summarize_text(self, text: str, stream: bool = False) -> str:
         """
         Summarize meeting transcript into structured minutes.
         
         Args:
             text: The raw meeting transcript or notes
+            stream: Whether to stream the response (for future streaming UI)
             
         Returns:
             Markdown-formatted summary with action items
         """
-        # Construct the prompt for meeting summarization
-        prompt = f"""You are a professional secretary. Summarize the following meeting transcript into well-structured Markdown format.
+        # Optimized prompt - more concise for faster processing
+        prompt = f"""Summarize this meeting concisely in Markdown:
 
-Your summary should include:
-1. A brief overview of the meeting
-2. Key discussion points
-3. Decisions made
-4. A dedicated "Action Items" section with specific tasks and owners (if mentioned)
-
-Meeting Transcript:
 {text}
 
-Please provide a clear, professional summary in Markdown format."""
+Include:
+1. Brief overview
+2. Key points
+3. Decisions
+4. Action Items (if any)"""
 
         try:
-            # Call Ollama API
+            # Call Ollama API with optimizations
             response = self.client.generate(
                 model=self.model,
-                prompt=prompt
+                prompt=prompt,
+                options={
+                    "temperature": 0.3,  # Lower temperature for faster, more focused responses
+                    "num_predict": 500,   # Limit token generation for speed
+                }
             )
             
             # Extract the response text
