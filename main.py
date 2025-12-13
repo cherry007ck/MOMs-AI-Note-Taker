@@ -24,7 +24,7 @@ templates = Jinja2Templates(directory="templates")
 # Initialize AI services
 llm = LocalLLM()
 rag = RAGService()
-transcriber = Transcriber(model_size="small.en", device="cuda")
+transcriber = Transcriber(model_size="small.en", device="cpu")  # Use CPU to avoid cuDNN issues
 
 # Pydantic models for API
 class MeetingCreate(BaseModel):
@@ -225,9 +225,17 @@ async def upload_audio(file: UploadFile = File(...)):
         
         print(f"Audio Upload: Saved {file.filename} ({len(content)} bytes)")
         
+        # CRITICAL: Unload LLM to make room for Whisper (4GB VRAM constraint)
+        print("Audio Upload: Unloading LLM to free VRAM for Whisper...")
+        llm.unload_model()
+        
         # Transcribe audio
         # CRITICAL: Model loads here, transcribes, then unloads in transcriber.transcribe()
         result = transcriber.transcribe(file_path)
+        
+        # CRITICAL: Reload LLM back into VRAM for future summarization
+        print("Audio Upload: Reloading LLM...")
+        llm.reload_model()
         
         print(f"Audio Upload: Transcribed {result['duration']:.1f}s of audio")
         

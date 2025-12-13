@@ -38,6 +38,37 @@ class LocalLLM:
         except Exception as e:
             print(f"AI Engine: Model preload failed (will load on first use): {e}")
     
+    def unload_model(self):
+        """
+        Unload the LLM from VRAM to make room for other models (e.g., Whisper).
+        CRITICAL for 4GB VRAM constraint.
+        """
+        import gc
+        import torch
+        
+        try:
+            # Tell Ollama to unload the model (keep_alive=0)
+            self.client.generate(
+                model=self.model,
+                prompt="",
+                keep_alive=0  # Unload immediately
+            )
+            print(f"AI Engine: Unloaded {self.model} from VRAM")
+            
+            # Force garbage collection and CUDA cache clear
+            gc.collect()
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+                torch.cuda.synchronize()
+            
+        except Exception as e:
+            print(f"AI Engine: Model unload warning: {e}")
+    
+    def reload_model(self):
+        """Reload the LLM into VRAM after it was unloaded."""
+        print(f"AI Engine: Reloading {self.model} into VRAM...")
+        self._preload_model()
+    
     def summarize_text(self, text: str, stream: bool = False) -> str:
         """
         Summarize meeting transcript into structured minutes.
