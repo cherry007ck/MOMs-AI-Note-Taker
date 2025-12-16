@@ -36,6 +36,10 @@ uploads/
 *.flac
 *.webm
 
+# Google Calendar credentials
+credentials.json
+token.json
+
 # IDE
 .vscode/
 .idea/

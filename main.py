@@ -14,6 +14,7 @@ from models import Meeting
 from ai_engine import LocalLLM
 from rag_service import RAGService
 from services.audio import Transcriber
+from services.calendar import GoogleCalendarService
 
 # Initialize FastAPI app
 app = FastAPI(title="LocalMins - Private Meeting Intelligence")
@@ -25,6 +26,7 @@ templates = Jinja2Templates(directory="templates")
 llm = LocalLLM()
 rag = RAGService()
 transcriber = Transcriber(model_size="small.en", device="cpu")  # Use CPU to avoid cuDNN issues
+calendar_service = GoogleCalendarService()
 
 # Pydantic models for API
 class MeetingCreate(BaseModel):
@@ -256,6 +258,76 @@ async def upload_audio(file: UploadFile = File(...)):
         if os.path.exists(file_path):
             os.remove(file_path)
             print(f"Audio Upload: Cleaned up {unique_filename}")
+
+
+@app.get("/calendar/events")
+async def get_calendar_events(max_results: int = 5):
+    """
+    Fetch upcoming meetings from Google Calendar.
+    
+    Args:
+        max_results: Maximum number of events to fetch (default: 5)
+    
+    Returns:
+        List of upcoming meetings with details
+    """
+    try:
+        meetings = calendar_service.get_upcoming_meetings(max_results=max_results)
+        
+        if not meetings:
+            return {
+                "success": True,
+                "events": [],
+                "message": "No upcoming events found. Make sure you've authenticated with Google Calendar."
+            }
+        
+        return {
+            "success": True,
+            "events": meetings,
+            "count": len(meetings)
+        }
+        
+    except Exception as e:
+        print(f"Calendar API: Error - {str(e)}")
+        raise HTTPException(
+            status_code=500,
+            detail=f"Failed to fetch calendar events: {str(e)}"
+        )
+
+
+@app.get("/calendar/events/{event_id}")
+async def get_calendar_event(event_id: str):
+    """
+    Get detailed information about a specific calendar event.
+    
+    Args:
+        event_id: Google Calendar event ID
+    
+    Returns:
+        Event details including attendees, location, description
+    """
+    try:
+        event = calendar_service.get_event_details(event_id)
+        
+        if not event:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Event {event_id} not found"
+            )
+        
+        return {
+            "success": True,
+            "event": event
+        }
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        print(f"Calendar API: Error fetching event - {str(e)}")
+        raise HTTPException(
+            status_code=500,
+            detail=f"Failed to fetch event details: {str(e)}"
+        )
 
 
 if __name__ == "__main__":
